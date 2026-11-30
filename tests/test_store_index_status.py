@@ -126,7 +126,7 @@ def test_reconcile_deletes_orphans_and_backfills_missing(monkeypatch):
     fake = _FakeCollection(ids=["gone.md::0"], metas=[{"path": "knowledge/gone.md"}])
     monkeypatch.setattr(vector_mod, "get_collection", lambda: fake)
     monkeypatch.setattr(vector_mod, "_discover_files",
-                        lambda: [config.BASE_DIR / "knowledge/a.md", config.BASE_DIR / "materials/b.md"])
+                        lambda: [config.DATA_DIR / "knowledge/a.md", config.DATA_DIR / "materials/b.md"])
     backfilled_files = []
     monkeypatch.setattr(vector_mod, "_index_single_file",
                         lambda col, p, force: backfilled_files.append(p) or ("indexed", None))
@@ -143,7 +143,7 @@ def test_reconcile_backfill_respects_cap(monkeypatch):
     fake = _FakeCollection(ids=[], metas=[])
     monkeypatch.setattr(vector_mod, "get_collection", lambda: fake)
     monkeypatch.setattr(vector_mod, "_discover_files",
-                        lambda: [config.BASE_DIR / f"knowledge/{i}.md" for i in range(5)])
+                        lambda: [config.DATA_DIR / f"knowledge/{i}.md" for i in range(5)])
     seen = []
     monkeypatch.setattr(vector_mod, "_index_single_file",
                         lambda col, p, force: seen.append(p) or ("indexed", None))
@@ -173,7 +173,7 @@ def test_reconcile_skips_orphan_delete_when_disk_ratio_crashes(monkeypatch):
     )
     monkeypatch.setattr(vector_mod, "get_collection", lambda: fake)
     monkeypatch.setattr(vector_mod, "_discover_files",
-                        lambda: [config.BASE_DIR / "knowledge/a.md", config.BASE_DIR / "materials/b.md"])
+                        lambda: [config.DATA_DIR / "knowledge/a.md", config.DATA_DIR / "materials/b.md"])
     backfilled_files = []
     monkeypatch.setattr(vector_mod, "_index_single_file",
                         lambda col, p, force: backfilled_files.append(p) or ("indexed", None))
@@ -197,7 +197,7 @@ def test_reconcile_orphan_delete_runs_when_disk_healthy(monkeypatch):
     )
     monkeypatch.setattr(vector_mod, "get_collection", lambda: fake)
     monkeypatch.setattr(vector_mod, "_discover_files",
-                        lambda: [config.BASE_DIR / f"knowledge/n{i}.md" for i in range(98)])
+                        lambda: [config.DATA_DIR / f"knowledge/n{i}.md" for i in range(98)])
     out = vector_mod._reconcile_index(backfill=False)
     assert out["orphans"] == 2          # 正常清理 2 个孤儿
     assert out["warn"] == ""

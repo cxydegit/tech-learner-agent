@@ -88,7 +88,7 @@ def _discover_files() -> list[Path]:
 
 def _doc_metadata(path: Path, content: str) -> dict[str, str]:
     """按来源提取文档元数据（用于 Chroma where 过滤与命中展示）。"""
-    rel = path.relative_to(config.BASE_DIR).as_posix()
+    rel = path.relative_to(config.DATA_DIR).as_posix()
     source = rel.split("/", 1)[0]  # knowledge / materials / reports
     meta = {"path": rel, "source": source}
 
@@ -120,7 +120,7 @@ def _index_single_file(collection: Any, path: Path, force: bool) -> tuple[str, s
     content = path.read_text(encoding="utf-8", errors="replace")
     if not content.strip():
         return "skipped", None
-    rel = path.relative_to(config.BASE_DIR).as_posix()
+    rel = path.relative_to(config.DATA_DIR).as_posix()
     digest = _content_digest(content)
 
     # 变更检测：该文件已有同 hash 的分块则跳过，避免重复计费（force 时忽略）
@@ -242,7 +242,7 @@ def _reconcile_index(*, backfill: bool, max_backfill: int | None = None) -> dict
     ids = res.get("ids", [])
     metas = res.get("metadatas", []) or []
     disk_files = _discover_files()
-    disk_paths = {p.relative_to(config.BASE_DIR).as_posix() for p in disk_files}
+    disk_paths = {p.relative_to(config.DATA_DIR).as_posix() for p in disk_files}
     indexed_paths = {m.get("path") for m in metas}
 
     # 1) 删孤儿：path 不在磁盘的分块。安全闸：磁盘可见文件数断崖式低于索引
@@ -273,7 +273,7 @@ def _reconcile_index(*, backfill: bool, max_backfill: int | None = None) -> dict
             missing = missing[:max_backfill]
         collection = get_collection()
         for rel in missing:
-            status, _err = _index_single_file(collection, config.BASE_DIR / rel, force=False)
+            status, _err = _index_single_file(collection, config.DATA_DIR / rel, force=False)
             if status == "indexed":
                 backfilled += 1
     return {"orphans": orphans, "backfilled": backfilled, "warn": warn}

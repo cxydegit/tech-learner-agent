@@ -128,14 +128,14 @@ def _user_message(state: "LearnState", *, decision: str | None = None) -> str:
 
 
 def _rel_doc(path: str | None) -> str | None:
-    """把产出文档的绝对路径转成相对 BASE_DIR 的 posix 路径（供 Web 阅读器白名单读取）。"""
+    """把产出文档的绝对路径转成相对 DATA_DIR 的 posix 路径（供 Web 阅读器白名单读取）。"""
     if not path:
         return None
     try:
         from pathlib import Path
-        rel = Path(path).resolve().relative_to(config.BASE_DIR.resolve())
+        rel = Path(path).resolve().relative_to(config.DATA_DIR.resolve())
         return rel.as_posix()
-    except Exception:  # noqa: BLE001 —— 非 BASE_DIR 下的路径返回 None（前端不显示阅读全文）
+    except Exception:  # noqa: BLE001 —— 非 DATA_DIR 下的路径返回 None（前端不显示阅读全文）
         return None
 
 

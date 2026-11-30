@@ -500,7 +500,7 @@ def test_note_persist_events(monkeypatch, audit_events):
                                        ("reports/b.md", "reports"),
                                        ("other/c.md", "other")])
 def test_artifact_write_event(monkeypatch, tmp_path, audit_events, path, kind):
-    monkeypatch.setattr(config, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     save_file_tool(path, "内容")
 
     event = _events(audit_events, "artifact_write")[-1]

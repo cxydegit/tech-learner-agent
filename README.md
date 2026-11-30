@@ -209,8 +209,9 @@ python -m src.web.server                             # 打开 http://127.0.0.1:8
 
 | 数据   | 位置                           | 说明                                     |
 | ---- | ---------------------------- | -------------------------------------- |
-| 用户画像 | `learner/profile.json`       | 按技术归档：自评 / 背景 / 目标 / 时间预算 / 分桶         |
+| 用户画像 | `learner/profile.json`       | 按技术归档：自评 / 背景 / 目标 / 时间预算 / 分桶；只作问卷原始快照与首次迁移 |
 | 学习路线 | `roadmaps/*.json` + Markdown | JSON 存机器态（阶段 / 里程碑进度），MD 给人看可编辑        |
+| 长期记忆 | `learner/memory_events.jsonl` + `memory.json` + `memory_archive.jsonl` | 事件日志是真源；视图确定性折叠；归档为冷存储 |
 | 会话状态 | `.graph/checkpoints.sqlite`  | 模式、画像、路线、消息全量快照（LangGraph SqliteSaver） |
 
 `route --resume` 直接回到上次线程继续陪练（自动带上技术名）；Web 端会话列表可一键恢复。中断 / 刷新 / 重启都不丢状态。
@@ -219,13 +220,14 @@ python -m src.web.server                             # 打开 http://127.0.0.1:8
 
 ## 记忆系统
 
-系统共维护五类记忆：
+系统共维护六类记忆：
 
 | 记忆   | 载体                                | 生命周期      |
 |------|-----------------------------------| --------- |
 | 工作记忆 | 最近 n 轮对话                   | 随对话滚动     |
 | 情境记忆 | 三舱摘要（事实 / 未决 / 脉络）                | 压缩时增量更新   |
-| 用户记忆 | `learner/profile.json`            | 每次问卷更新    |
+| 用户记忆 | `learner/profile.json`            | 每次问卷更新|
+| 长期记忆 | `learner/memory_events.jsonl` + `learner/memory.json` | 事件只追加；视图写时折叠、跨会话注入 |
 | 任务状态 | `roadmaps/` + checkpointer        | 随里程碑推进    |
 | 学习内容 | 知识库 `knowledge/` + 向量索引 `.chroma/` | 持续沉淀、冲突修正 |
 
@@ -266,7 +268,14 @@ python -m src.web.server                             # 打开 http://127.0.0.1:8
 | **脉络舱 summary**     | 对话脉络的连续性摘要      | LLM 每窗增量产出，代码叠加；字符上限 **600**                |
 
 
-> 跨会话记忆（画像读回、摘要与路线跨线程继承）已列入设计规划，待实现。
+### ⑤ 跨会话长期记忆（事件日志 + 物化视图）
+
+`learner/memory_events.jsonl` 是 append-only 事件日志（能力证据 / 偏好 / 事实 / 目标 / 未决事项），`learner/memory.json` 是由纯代码确定性折叠出的物化视图，是长期记忆的唯一读取来源。`profile.json` 只作问卷原始快照与首次迁移，运行时不再读回。
+
+- **能力证据带等级**：`verified`（验收通过）/ `claimed`（用户声明完成或关闭验收）/ `degraded`（验收器异常降级）/ `unknown`（历史迁移）。路线修订按里程碑描述匹配，不按 `milestone_id`；用户否认后墓碑优先于路线。
+- **读取**：`coach_trim` 每回合按当前 mode / tech 渲染成「全局 / 跨技术底账 / 本技术」三个有界块注入提示词；完整视图不进会话状态，避免 checkpoint 膨胀。
+- **写入**：里程碑闸门与问卷完成由代码写事件；用户明说「记住 / 以后 / 每次」时模型调用 `remember`，代码校验 key / scope / tech 后写事件并立即折叠；同 key 新值覆盖旧值，返回一句话冲突报告。
+- **管理**：`memory show` 查看条目、来源与证据等级；`memory show --archive` 查看超上限归档；`memory forget <id>` 逻辑删除（事件日志保留原记录）；`memory rebuild` 从事件日志重建视图。
 
 ### 一次对话中的记忆流转
 

@@ -1,0 +1,11 @@
+# 第 1 阶段：HTTP + IP（无域名，非标端口 8080，不需要 ICP 备案）。
+# 域名/备案就绪后：新增 <domain> {} 块并移除 :8080 块，即切到自动 HTTPS。
+:8080 {
+	basic_auth {
+		demo $2a$14$5P28GDu3gj5XQVf2onCFb.sOLwTATkNOlk.h6VpDF2jPzGsrUC./2
+	}
+	reverse_proxy app:8000 {
+		flush_interval -1
+	}
+	header X-Robots-Tag "noindex, nofollow"
+}

@@ -399,7 +399,7 @@ def _try_reuse_cached_report(url: str, *, graph=None, gconfig=None) -> bool:
         return False
 
     # 优先读取完整报告文件；文件丢失时退回缓存的片段
-    report_path = config.BASE_DIR / cached["path"]
+    report_path = config.DATA_DIR / cached["path"]
     if report_path.exists():
         report = report_path.read_text(encoding="utf-8", errors="replace")
     else:

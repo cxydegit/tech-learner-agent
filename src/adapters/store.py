@@ -75,7 +75,7 @@ def find_note_match(tech: str, topic: str, existing: list[dict],
         sim = h.get("similarity", 0)
         if sim < sim_floor:
             continue
-        # RAG 索引路径相对 BASE_DIR（knowledge/rag/xxx.md），
+        # RAG 索引路径相对 DATA_DIR（knowledge/rag/xxx.md），
         # 而 existing 路径相对 KNOWLEDGE_DIR（rag/xxx.md），归一化后比较
         hit_path = h.get("path") or ""
         hit_path = hit_path.removeprefix("knowledge/")
@@ -135,7 +135,7 @@ def recall_existing_notes(tech: str, query: str | list[str], top_k: int = 3,
             if not (q or "").strip():
                 continue
             for h in semantic_search_knowledge(q, top_k=top_k, tech=sanitize_filename(tech)):
-                # RAG 索引路径相对 BASE_DIR（knowledge/rag/xxx.md），
+                # RAG 索引路径相对 DATA_DIR（knowledge/rag/xxx.md），
                 # 而 all_notes 路径相对 KNOWLEDGE_DIR（rag/xxx.md），归一化后比较
                 path = (h.get("path") or "").removeprefix("knowledge/")
                 if path not in by_path:
@@ -379,13 +379,13 @@ def save_file_tool(path: str, content: str) -> dict:
     """保存内容到本地文件。
 
     Args:
-        path: 相对于项目根目录的文件路径
+        path: 相对于数据根（DATA_DIR）的文件路径
         content: 文件内容
 
     Returns:
         dict: {"path": str, "size": int, "success": bool}
     """
-    full_path = config.BASE_DIR / path
+    full_path = config.DATA_DIR / path
     full_path.parent.mkdir(parents=True, exist_ok=True)
     full_path.write_text(content, encoding="utf-8")
     # 产物落盘在这里收口（materials/ 与 reports/ 的唯一写点），所以事件也记在这里——
@@ -409,12 +409,12 @@ def read_file_tool(path: str) -> dict:
     """读取本地文件内容。
 
     Args:
-        path: 相对于项目根目录的文件路径
+        path: 相对于数据根（DATA_DIR）的文件路径
 
     Returns:
         dict: {"path": str, "content": str, "success": bool, "error": str}
     """
-    full_path = config.BASE_DIR / path
+    full_path = config.DATA_DIR / path
     if not full_path.exists():
         return {"path": str(full_path), "content": "", "success": False, "error": "文件不存在"}
     content = full_path.read_text(encoding="utf-8")
@@ -425,18 +425,18 @@ def list_files_tool(directory: str = ".") -> dict:
     """列出目录下的文件结构。
 
     Args:
-        directory: 相对于项目根目录的目录路径
+        directory: 相对于数据根（DATA_DIR）的目录路径
 
     Returns:
         dict: {"files": [{path, size, is_dir}, ...], "total": int}
     """
-    full_dir = config.BASE_DIR / directory
+    full_dir = config.DATA_DIR / directory
     if not full_dir.exists():
         return {"files": [], "total": 0, "error": f"目录不存在: {directory}"}
 
     files = []
     for p in sorted(full_dir.rglob("*")):
-        rel_path = str(p.relative_to(config.BASE_DIR))
+        rel_path = str(p.relative_to(config.DATA_DIR))
         files.append({
             "path": rel_path,
             "size": p.stat().st_size if p.is_file() else 0,

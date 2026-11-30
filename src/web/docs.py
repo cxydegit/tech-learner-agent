@@ -22,11 +22,11 @@ _ALLOWED_DIRS: tuple[tuple[str, Path], ...] = (
 def _resolve(path: str) -> Path | None:
     """校验并解析白名单内文件路径；非法（穿越/越权/非文件）返回 None。"""
     path = (path or "").replace("\\", "/").lstrip("/")
-    # 硬校验前缀：杜绝绝对路径 / 盘符（C:/...）绕过 BASE_DIR 拼接
+    # 硬校验前缀：杜绝绝对路径 / 盘符（C:/...）绕过 DATA_DIR 拼接
     if not path.startswith(tuple(f"{k}/" for k, _ in _ALLOWED_DIRS)):
         return None
     try:
-        p = (config.BASE_DIR / path).resolve()
+        p = (config.DATA_DIR / path).resolve()
     except Exception:  # noqa: BLE001 —— 非法路径（含 NUL 等）直接拒绝
         return None
     for _key, d in _ALLOWED_DIRS:
@@ -43,7 +43,7 @@ def list_docs() -> dict:
         files = []
         for p in sorted(d.rglob("*.md")):
             files.append({
-                "path": p.relative_to(config.BASE_DIR).as_posix(),
+                "path": p.relative_to(config.DATA_DIR).as_posix(),
                 "name": p.name,
                 "size": p.stat().st_size,
                 "mtime": p.stat().st_mtime,

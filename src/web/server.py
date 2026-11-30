@@ -21,12 +21,14 @@ read/ask → {command, args: [...]}；前端卡片命令名 ask 经 card_input �
 
 import asyncio
 import json
+import os
 import queue
+import tempfile
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -66,13 +68,42 @@ def _build_payload(req: RunRequest) -> dict:
     return parse_card_input(cmd, req.args or [])
 
 
+def _healthz_payload() -> dict:
+    """健康检查：数据目录可写 + graph DB 是否存在；不返回路径与任何密钥。"""
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        app_version = version("tech-learner-agent")
+    except PackageNotFoundError:
+        app_version = "unknown"
+    writable = True
+    try:
+        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=config.DATA_DIR):
+            pass
+    except OSError:
+        writable = False
+    return {
+        "ok": writable,
+        "version": app_version,
+        "commit": os.getenv("GIT_COMMIT", "unknown"),
+        "data_dir_writable": writable,
+        "graph_db_exists": config.GRAPH_DB_PATH.exists(),
+    }
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="Tech Learner Agent", docs_url="/api/docs-ui", openapi_url="/api/openapi.json")
 
-    # 个人工具绑 127.0.0.1，宽松 CORS 仅为支持 file:// 直开 index.html 的开发调试
+    # CORS 默认 * 仅为本地 file:// 直开 index.html 的调试；部署时用
+    # WEB_CORS_ORIGINS 收窄（逗号分隔），本地行为不变
+    origins_env = os.getenv("WEB_CORS_ORIGINS", "*").strip()
+    cors_origins = ["*"] if origins_env in ("", "*") else [
+        o.strip() for o in origins_env.split(",") if o.strip()
+    ]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -147,6 +178,12 @@ def create_app() -> FastAPI:
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    # ---- 健康检查（容器 HEALTHCHECK / 运维用）----
+    @app.get("/healthz")
+    def healthz():
+        payload = _healthz_payload()
+        return JSONResponse(payload, status_code=200 if payload["ok"] else 503)
 
     # ---- 文件浏览 ----
     @app.get("/api/docs")

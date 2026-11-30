@@ -56,9 +56,15 @@ class Config:
 
     # 路径配置
     BASE_DIR: Path = Path(__file__).parent.parent
-    MATERIALS_DIR: Path = BASE_DIR / "materials"
-    REPORTS_DIR: Path = BASE_DIR / "reports"
-    KNOWLEDGE_DIR: Path = BASE_DIR / "knowledge"
+    # 运行时数据根：容器部署时设 DATA_DIR=/data（挂持久卷），默认回落 BASE_DIR，
+    # 本地与现有测试行为不变。相对路径锚到 BASE_DIR，换工作目录跑 CLI 也不漂移。
+    DATA_DIR: Path = Path(os.getenv("DATA_DIR") or str(BASE_DIR))
+    if not DATA_DIR.is_absolute():
+        DATA_DIR = BASE_DIR / DATA_DIR
+
+    MATERIALS_DIR: Path = DATA_DIR / "materials"
+    REPORTS_DIR: Path = DATA_DIR / "reports"
+    KNOWLEDGE_DIR: Path = DATA_DIR / "knowledge"
 
     # RAG / Embedding 配置
     # Embedding 后端：OpenAI 兼容 embeddings（默认百炼 text-embedding-v3；端点可异源，见下）
@@ -71,7 +77,7 @@ class Config:
     # embeddings 单请求批量上限（默认 10 是百炼限额；OpenAI 官方上限更高（2048），换服务按需调整）
     EMBEDDING_BATCH_SIZE: int = int(os.getenv("EMBEDDING_BATCH_SIZE", "10"))
     # Chroma 本地持久化目录（运行时生成，已加入 .gitignore）
-    CHROMA_DIR: Path = BASE_DIR / ".chroma"
+    CHROMA_DIR: Path = DATA_DIR / ".chroma"
     RAG_TOP_K: int = int(os.getenv("RAG_TOP_K", "5"))
     # 去重候选送 LLM 判定的相似度下限：语义召回 top2 里低于此的不送判定（省 LLM 调用）。
     # 实测同义改写对源笔记相似度 ≥0.50，0.4 以下几乎不可能是同一篇。
@@ -99,7 +105,7 @@ class Config:
     RAG_RECONCILE_MIN_DISK_RATIO: float = float(os.getenv("RAG_RECONCILE_MIN_DISK_RATIO", "0.5"))
 
     # LangGraph checkpointer 持久化（SqliteSaver，跨会话/跨进程恢复）
-    GRAPH_DB_DIR: Path = BASE_DIR / ".graph"
+    GRAPH_DB_DIR: Path = DATA_DIR / ".graph"
     GRAPH_DB_PATH: Path = GRAPH_DB_DIR / "checkpoints.sqlite"
 
     # 审计日志（结构化事件）：一行一个 JSON，见 adapters/audit.py。
@@ -107,11 +113,11 @@ class Config:
     # 单文件按**大小**轮转，文件名不带日期——带日期会和按大小轮转打架（轮转出来的
     # `audit-09-24.jsonl.1` 里可能装着 09-25 的行），而且日期只在进程启动时算一次，
     # Web 服务跨零点会继续写昨天那个文件。时间过滤按每行的 `ts` 字段做，能力一样。
-    # 默认 BASE_DIR/logs；显式设 AUDIT_LOG_DIR 时：绝对路径照用，相对路径锚到 BASE_DIR
+    # 默认 DATA_DIR/logs；显式设 AUDIT_LOG_DIR 时：绝对路径照用，相对路径锚到 DATA_DIR
     # （否则换目录跑 CLI 会把日志写到 CWD 下）。
-    AUDIT_LOG_DIR: Path = Path(os.getenv("AUDIT_LOG_DIR", str(BASE_DIR / "logs")))
+    AUDIT_LOG_DIR: Path = Path(os.getenv("AUDIT_LOG_DIR", str(DATA_DIR / "logs")))
     if not AUDIT_LOG_DIR.is_absolute():
-        AUDIT_LOG_DIR = BASE_DIR / AUDIT_LOG_DIR
+        AUDIT_LOG_DIR = DATA_DIR / AUDIT_LOG_DIR
     # 文件名（不含目录）：产品默认 audit.jsonl；评测脚本用 <run_id>.jsonl 一次一份。
     AUDIT_LOG_NAME: str = os.getenv("AUDIT_LOG_NAME", "audit.jsonl")
     AUDIT_LOG_MAX_BYTES: int = int(os.getenv("AUDIT_LOG_MAX_BYTES", str(5 * 1024 * 1024)))
@@ -171,8 +177,8 @@ class Config:
     ROUTE_VERIFY_TRANSCRIPT_CHARS: int = int(os.getenv("ROUTE_VERIFY_TRANSCRIPT_CHARS", "6000"))
 
     # 用户画像 + 学习路线持久化目录（Markdown 是源，JSON 只存机器态）
-    LEARNER_DIR: Path = BASE_DIR / "learner"
-    ROADMAP_DIR: Path = BASE_DIR / "roadmaps"
+    LEARNER_DIR: Path = DATA_DIR / "learner"
+    ROADMAP_DIR: Path = DATA_DIR / "roadmaps"
 
     # 跨会话长期记忆（事件日志 + 物化视图）。LTM_ENABLED=false 时读写全部跳过，
     # 行为回退到只有三舱/画像的现状。上限只限制**热视图**，超出的进归档冷存储。

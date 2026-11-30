@@ -55,3 +55,7 @@ Issues = "https://github.com/cxydegit/tech-learner-agent/issues"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["src*"]
+
+# 前端静态资源必须随包安装，否则容器里 pip install . 后页面 404
+[tool.setuptools.package-data]
+"src.web" = ["static/*", "static/*/*", "static/*/*/*"]

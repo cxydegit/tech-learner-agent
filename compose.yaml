@@ -1,0 +1,33 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    image: tech-learner-app:local
+    env_file: .env
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - tech-learner-data:/data
+    mem_limit: 1500m
+    expose:
+      - "8000"
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  tech-learner-data:
+  caddy-data:
+  caddy-config:

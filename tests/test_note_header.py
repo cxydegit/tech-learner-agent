@@ -89,7 +89,7 @@ def test_index_single_file_strips_header_and_adds_metadata(tmp_path, monkeypatch
     import src.adapters.vector as vector_mod
     from src.config import config
 
-    monkeypatch.setattr(config, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     note = tmp_path / "knowledge" / "python" / "2026-08-28-示例.md"
     note.parent.mkdir(parents=True)
     note.write_text(
