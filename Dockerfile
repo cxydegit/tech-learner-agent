@@ -15,9 +15,18 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
+
+# 依赖层：只有 requirements.txt 变化才重装依赖（含全部传递依赖的钉版）。
+# 改代码不会再触发这一层，重建从 ~20 分钟降到秒级。与 pyproject.toml 的
+# dependencies 保持同步——新增运行依赖时两处都要改。
+COPY pyproject.toml README.md requirements.txt ./
+RUN pip install --no-cache-dir -i https://mirrors.aliyun.com/pypi/simple/ \
+        --no-deps -r requirements.txt
+
+# 源码层：--no-build-isolation 用上一层的 setuptools 构建本包，全程不联网。
 COPY src ./src
-RUN pip install --no-cache-dir -i https://mirrors.aliyun.com/pypi/simple/ .
+RUN pip install --no-cache-dir --no-build-isolation --no-deps \
+        -i https://mirrors.aliyun.com/pypi/simple/ .
 
 RUN useradd --create-home --uid 10001 app \
     && mkdir -p /data \

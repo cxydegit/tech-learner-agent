@@ -68,6 +68,7 @@ def _log_call(call_site: str, attempt: int, elapsed: float, *, status: str,
     """
     audit("llm_call",
           site=call_site or "unknown",
+          model=config.LLM_MODEL,
           attempt=attempt,
           elapsed_s=round(elapsed, 1),
           status=status,

@@ -8,6 +8,7 @@ openai 客户端的 embeddings API。类名 DashScopeEmbeddingFunction 为历史
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from urllib.parse import urlparse
 
@@ -15,6 +16,7 @@ from chromadb.api.types import Documents, EmbeddingFunction
 from openai import OpenAI
 
 from ..config import config
+from .audit import audit
 
 _client: OpenAI | None = None
 # 记录 client 构建时的端点配置；配置变化时重建 client（测试可干净切换端点）
@@ -55,7 +57,23 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
     vectors: list[list[float]] = []
     for i in range(0, len(texts), batch_size):
         batch = texts[i : i + batch_size]
-        resp = get_client().embeddings.create(model=config.EMBEDDING_MODEL, input=batch)
+        # 每个 batch 一条 embedding_call：检索链的第一环，静默失败会让"召回为空"无从归因
+        start = time.monotonic()
+        try:
+            resp = get_client().embeddings.create(model=config.EMBEDDING_MODEL, input=batch)
+        except Exception as exc:  # noqa: BLE001 —— 记完就抛，重试/降级由调用方决定
+            audit("embedding_call",
+                  model=config.EMBEDDING_MODEL, batch=len(batch),
+                  chars=sum(len(t) for t in batch),
+                  elapsed_s=round(time.monotonic() - start, 3),
+                  status="error", error=f"{type(exc).__name__}: {exc}"[:200])
+            raise
+        audit("embedding_call",
+              model=config.EMBEDDING_MODEL, batch=len(batch),
+              chars=sum(len(t) for t in batch),
+              elapsed_s=round(time.monotonic() - start, 3),
+              status="ok",
+              prompt_tokens=getattr(getattr(resp, "usage", None), "prompt_tokens", None))
         # 按 index 排序，确保与输入顺序一致（服务端可能乱序返回）
         vectors.extend(
             d.embedding for d in sorted(resp.data, key=lambda x: x.index)

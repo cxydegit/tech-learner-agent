@@ -38,7 +38,7 @@ NO_THREAD = "local"
 
 # 非图线程的显式会话标识（见 audit_context）。默认 None 才轮到 langgraph 的 config 兜底。
 _CONTEXT_THREAD_ID: ContextVar[str | None] = ContextVar("audit_thread_id", default=None)
-# 流量来源与评测 run 标识：显式传参 > audit_context > 环境变量 > 默认。
+# 流量来源与评测 run 标识：显式传参 > audit_context > 图 metadata > 环境变量 > 默认。
 _CONTEXT_ORIGIN: ContextVar[str | None] = ContextVar("audit_origin", default=None)
 _CONTEXT_RUN_ID: ContextVar[str | None] = ContextVar("audit_run_id", default=None)
 
@@ -118,22 +118,25 @@ def configure_audit_log() -> None:
         _file_handler = handler
 
 
-def _graph_context() -> tuple[str | None, int | None]:
-    """当前 langgraph run 的 (thread_id, step)。
+def _graph_context() -> tuple[str | None, int | None, str | None]:
+    """当前 langgraph run 的 (thread_id, step, run_id)。
 
     实测：**节点体内永远读得到**，无论节点跑在哪个线程——LangGraph 会显式设置自己的
     config contextvar，与"节点里另起线程"是两件事。但**节点里自己起的普通子线程读不到**
     （`threading.Thread` 不复制 contextvars），那种调用点必须用 `audit_context()` 显式给。
+
+    run_id 走 `cfg.metadata`（Web runner 启动时写入）：节点跑在 ThreadPoolExecutor
+    线程里、不继承 contextvars，metadata 是唯一能随 config 进到节点线程的通道。
     """
     try:
         from langgraph.config import get_config
 
         cfg = get_config()
     except Exception:  # noqa: BLE001 —— 非图上下文（CLI 直调管道 / 脚本）取不到
-        return None, None
-    thread_id = (cfg.get("configurable") or {}).get("thread_id")
-    step = (cfg.get("metadata") or {}).get("langgraph_step")
-    return thread_id, step
+        return None, None, None
+    configurable = cfg.get("configurable") or {}
+    metadata = cfg.get("metadata") or {}
+    return configurable.get("thread_id"), metadata.get("langgraph_step"), metadata.get("run_id")
 
 
 @contextmanager
@@ -162,13 +165,6 @@ def audit_context(
         _CONTEXT_RUN_ID.reset(token_run)
 
 
-def _current_thread_id() -> str:
-    tid = _CONTEXT_THREAD_ID.get()
-    if tid:
-        return tid
-    return _graph_context()[0] or NO_THREAD
-
-
 def set_turn(thread_id: str | None, turn: int | None) -> None:
     """记录某个会话当前用户回合号；`audit()` 会把它注入每一条事件。
 
@@ -188,22 +184,26 @@ def _resolve_context(
     run_id: str | None = None,
     turn: int | None = None,
 ) -> dict:
-    """解析当前事件的公共上下文；`audit()` 与调试落盘共用，避免两套口径。"""
+    """解析当前事件的公共上下文；`audit()` 与调试落盘共用，避免两套口径。
+
+    run_id 优先级：显式参数 > audit_context > 图 metadata > AUDIT_RUN_ID 环境变量。
+    """
     resolved_origin = (
         origin or _CONTEXT_ORIGIN.get() or os.getenv("AUDIT_ORIGIN") or "product"
     )
     resolved_origin = resolved_origin.strip().lower()
     if resolved_origin not in ORIGINS:
         resolved_origin = "unknown"
+    graph_thread_id, graph_step, graph_run_id = _graph_context()
     resolved_run_id = (
         run_id if run_id is not None
-        else (_CONTEXT_RUN_ID.get() or os.getenv("AUDIT_RUN_ID") or None)
+        else (_CONTEXT_RUN_ID.get() or graph_run_id or os.getenv("AUDIT_RUN_ID") or None)
     )
-    thread_id = _current_thread_id()
+    thread_id = _CONTEXT_THREAD_ID.get() or graph_thread_id or NO_THREAD
     resolved_turn = turn if turn is not None else _TURN_BY_THREAD.get(thread_id)
     return {
         "thread_id": thread_id,
-        "step": _graph_context()[1],
+        "step": graph_step,
         "origin": resolved_origin,
         "run_id": resolved_run_id or None,
         "turn": resolved_turn,
@@ -236,7 +236,7 @@ def audit(
         level: 日志级别，默认 INFO（数据质量类事件用 WARNING 让它从常规里跳出来）
         origin: 流量来源（product/eval/test/unknown）。不传时按
             audit_context > AUDIT_ORIGIN 环境变量 > product 取值。
-        run_id: 评测/长任务标识。不传时按 audit_context > AUDIT_RUN_ID 环境变量 > null。
+        run_id: 评测/长任务标识。不传时按 audit_context > 图 metadata > AUDIT_RUN_ID 环境变量 > null。
         turn: 用户回合号。不传时取 `set_turn()` 记录的当前会话回合；都没有则 null。
         **fields: 事件字段。**按白名单显式传，不要 `json.dumps(args)` 整包落盘**——
             新工具可能带长正文，整包 dump 会在某次加字段时静默把学习内容写进日志。

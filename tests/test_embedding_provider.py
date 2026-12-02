@@ -124,6 +124,53 @@ def test_embed_texts_splits_by_configured_batch_size(monkeypatch):
     assert all(c["model"] == "text-embedding-v3" for c in client.create_calls)
 
 
+# ============ embedding_call 埋点（Step 3：基线可归因）============
+
+
+class _UsageClient(_RecordingClient):
+    """在成功响应上带 usage，模拟 provider 返回用量。"""
+
+    def create(self, **kwargs):
+        resp = super().create(**kwargs)
+        resp.usage = type("U", (), {"prompt_tokens": 7})()
+        return resp
+
+
+def test_embed_texts_emits_embedding_call_per_batch(monkeypatch, audit_events):
+    """每个 batch 一条 embedding_call：批大小、字符数、耗时、状态与 provider 用量。"""
+    monkeypatch.setattr(config, "EMBEDDING_BATCH_SIZE", 2)
+    monkeypatch.setattr(config, "EMBEDDING_MODEL", "text-embedding-v3")
+    monkeypatch.setattr(emb_mod, "OpenAI", lambda **kw: _UsageClient(**kw))
+
+    embed_texts(["甲乙", "丙丁戊", "己"])
+
+    calls = [e for e in audit_events if e["event"] == "embedding_call"]
+    assert len(calls) == 2
+    assert calls[0]["model"] == "text-embedding-v3"
+    assert (calls[0]["batch"], calls[0]["chars"]) == (2, 5)
+    assert (calls[1]["batch"], calls[1]["chars"]) == (1, 1)
+    assert all(c["status"] == "ok" for c in calls)
+    assert all(c["elapsed_s"] >= 0 for c in calls)
+    assert all(c["prompt_tokens"] == 7 for c in calls)
+
+
+def test_embed_texts_failure_is_logged_and_reraised(monkeypatch, audit_events):
+    """失败必须留痕再抛：检索链第一环静默失败会让"召回为空"无从归因。"""
+
+    class _BoomClient(_RecordingClient):
+        def create(self, **kwargs):
+            raise RuntimeError("embedding api down")
+
+    monkeypatch.setattr(emb_mod, "OpenAI", lambda **kw: _BoomClient(**kw))
+
+    with pytest.raises(RuntimeError):
+        embed_texts(["x"])
+
+    event = [e for e in audit_events if e["event"] == "embedding_call"][-1]
+    assert event["status"] == "error" and "embedding api down" in event["error"]
+    assert (event["batch"], event["chars"]) == (1, 1)
+
+
 # ============ name() 集合标识回归 ============
 
 

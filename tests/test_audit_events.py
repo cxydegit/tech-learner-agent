@@ -253,11 +253,15 @@ def test_interrupt_event_from_real_worker(monkeypatch, tmp_path, audit_events):
     不显式声明 audit_context 的话这里会退化成 "local"）。"""
     from src.graph import build_graph
 
+    def fake_chat(system_prompt, messages, tools, **kw):
+        # 节点跑在 langgraph 的 ThreadPoolExecutor 线程里，不继承 worker 的 contextvars；
+        # run_id 只能靠随 config 传进去的 metadata 到达这里。
+        audit("probe_event", site="node")
+        return {"content": "你对这门技术的熟悉程度是几分？", "tool_calls": []}
+
     monkeypatch.setattr(config, "GRAPH_DB_DIR", tmp_path / ".graph")
     monkeypatch.setattr(config, "GRAPH_DB_PATH", tmp_path / ".graph" / "checkpoints.sqlite")
-    monkeypatch.setattr(graph_mod, "chat_with_tools",
-                        lambda s, m, t, **kw: {"content": "你对这门技术的熟悉程度是几分？",
-                                               "tool_calls": []})
+    monkeypatch.setattr(graph_mod, "chat_with_tools", fake_chat)
 
     tid = "learn-20260101-000001"
     assert runner_mod.start_run(tid, {"command": "route", "tech": "Redis"}) is None
@@ -271,6 +275,14 @@ def test_interrupt_event_from_real_worker(monkeypatch, tmp_path, audit_events):
     assert event["thread_id"] == tid
     assert event["payload_chars"] > 0
     assert build_graph is not None  # 保持导入含义清晰：本用例走的是真实图
+
+    # Step 3：一次 run 的所有事件共享同一个 run_id，节点线程里发出的也不例外
+    start = _events(audit_events, "web_run_start")[-1]
+    end = _events(audit_events, "web_run_end")[-1]
+    probe = _events(audit_events, "probe_event")[-1]
+    assert start["run_id"] and start["run_id"].startswith(f"web-{tid}-")
+    assert probe["run_id"] == start["run_id"] == end["run_id"]
+    assert end["status"] == "interrupt" and end["elapsed_s"] >= 0
 
 
 # ============================================================
